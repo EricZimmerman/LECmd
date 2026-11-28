@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Resources;
 using FluentAssertions;
 using NUnit.Framework;
 
@@ -88,5 +89,14 @@ public class ExportTests
         Run("-f", EnvLnk, "-q", "--csv", csvDir, "--json", notAFolder, "--html", notAFolder).Should().Be(1);
 
         File.ReadAllLines(Directory.GetFiles(csvDir, "*.csv").Single()).Should().HaveCount(2);
+    }
+
+    [Test]
+    public void Mac_list_keeps_non_ASCII_vendor_names()
+    {
+        //MACs.txt is UTF-8 (Resources.resx says so): read as Windows-1252, IEEE names such as this one are garbled
+        var macs = new ResourceManager("LECmd.Properties.Resources", typeof(CsvOut).Assembly).GetString("MACs");
+
+        macs.Should().Contain("04208A\t\u6d59\u6c5f\u8def\u5ddd\u79d1\u6280\u6709\u9650\u516c\u53f8");
     }
 }

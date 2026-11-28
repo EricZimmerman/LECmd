@@ -85,6 +85,7 @@ shortcuts damaged by a text mode copy (a CR byte before every LF, as an ASCII mo
 
 ## What's new in 2026.11
 
+- 2026.11.1: The MAC vendor list has 14,340 more vendors (40,570, from the IEEE registry of 2026-11-28; it was from 2019). The names already in it are unchanged, so existing MACVendor values stay the same.
 - 2026.11.1: An output that can't be written (a bad or read-only `--csv`, `--json`, `--xml` or `--html` folder) no longer empties or cancels the others: it is reported, the other outputs are written, and the run exits 1 (the CSV could be left empty).
 - 2026.11.1: The MAC vendor of a tracker block is found whatever line endings the build's copy of the vendor list has (with LF endings on Windows every MAC showed "(Unknown vendor)").
 - 2026.11.1: The console shows the ANSI environment variables and icon path when an environment block has no Unicode string, as the CSV does.

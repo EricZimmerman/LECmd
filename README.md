@@ -6,7 +6,7 @@ block. Results are shown on the console and can be exported to CSV, JSON, XML an
 
 | | |
 |---|---|
-| **Version** | 2026.11.0 |
+| **Version** | 2026.11.1 |
 | **Download** | [.NET 10](https://download.ericzimmermanstools.com/net/LECmd.zip) (recommended) &middot; [.NET Framework 4.7.2](https://download.ericzimmermanstools.com/LECmd.zip) |
 | **All tools** | [ericzimmerman.github.io](https://ericzimmerman.github.io) or [Get-ZimmermanTools](https://download.ericzimmermanstools.com/Get-ZimmermanTools.zip), which downloads them all and keeps them current |
 | **Changes** | [ChangeLog](https://ericzimmerman.github.io/changelog/) |
@@ -43,7 +43,7 @@ Options:
   --cp <cp>       Code page to parse strings [default: 1252]
   --debug         Show debug information during processing
   --trace         Show trace information during processing
-  --co            When true, save all console messages to <timestamp>_LECmd_<version>_ConsoleLog.txt in the output directory (the first of --csv, --json, --xml, --html given). Use --co false to turn it off
+  --co            When true, save all console messages to <timestamp>_LECmd_<version>_ConsoleLog.txt in the output directory (the first of --csv, --json, --xml, --html given). Use --co false to turn it off [default: true]
   -?, -h, --help  Show help and usage information
   --version       Show version information
 ```
@@ -85,6 +85,10 @@ shortcuts damaged by a text mode copy (a CR byte before every LF, as an ASCII mo
 
 ## What's new in 2026.11
 
+- 2026.11.1: An output that can't be written (a bad or read-only `--csv`, `--json`, `--xml` or `--html` folder) no longer empties or cancels the others: it is reported, the other outputs are written, and the run exits 1 (the CSV could be left empty).
+- 2026.11.1: The MAC vendor of a tracker block is found whatever line endings the build's copy of the vendor list has (with LF endings on Windows every MAC showed "(Unknown vendor)").
+- 2026.11.1: The console shows the ANSI environment variables and icon path when an environment block has no Unicode string, as the CSV does.
+- 2026.11.1: `--html` on Linux and macOS: the output folder name has `_` for each `/` of the path, as for `\` (it made nested folders).
 - Moved to CsvHelper 34, a rewrite of the CSV library; the CSV output is byte for byte the same as 2026.10's.
 
 ## What's new in 2026.10

@@ -89,7 +89,8 @@ internal class Program
 
     private static void LoadMacs()
     {
-        var lines = Resources.MACs.Split(new[] {Environment.NewLine}, StringSplitOptions.None);
+        //'\n', not Environment.NewLine: the resource has LF or CRLF endings depending on the checkout; Trim drops any \r
+        var lines = Resources.MACs.Split('\n');
 
         foreach (var line in lines)
         {
@@ -310,7 +311,8 @@ internal class Program
             result.GetValue(xmlOpt),result.GetValue(htmlOpt),result.GetValue(jsonOpt),result.GetValue(prettyOpt),result.GetValue(nidOpt),result.GetValue(nebOpt),result.GetValue(dtOpt),result.GetValue(mpOpt),result.GetValue(debugOpt),result.GetValue(traceOpt),result.GetValue(cpOpt),result.GetValue(coOpt)));
 
 
-        // Exit code: 0 = success, 1 = bad arguments, a fatal error, or one or more files that could not be parsed.
+        // Exit code: 0 = success (damaged lnk files included), 1 = bad arguments, a file or folder that could not be read,
+        // a failed export, or a fatal error.
         var exitCode = await _rootCommand.Parse(args).InvokeAsync();
 
         Log.CloseAndFlush();
@@ -549,9 +551,6 @@ internal class Program
 
 
                 lnkFiles = files2.ToArray();
-
-//                    lnkFiles = Directory.GetFiles(_fluentCommandLineParser.Object.Directory, mask,
-//                        SearchOption.AllDirectories);
             }
             catch (UnauthorizedAccessException ua)
             {
@@ -618,17 +617,11 @@ internal class Program
 
             try
             {
+                //each output is set up in its own try: one that can't be written must not empty or cancel the others
                 CsvWriter csvWriter = null;
 
                 if (csv?.Length > 0)
                 {
-                    if (Directory.Exists(csv) == false)
-                    {
-                        Log.Information(
-                           "{Csv} does not exist. Creating...",csv);
-                        Directory.CreateDirectory(csv);
-                    }
-
                     var outName = $"{tsNow:yyyyMMddHHmmss}_LECmd_Output.csv";
 
                     if (csvf.IsNullOrEmpty() == false)
@@ -638,12 +631,19 @@ internal class Program
 
                     var outFile = Path.Combine(csv, outName);
 
-                    csv = Path.GetFullPath(outFile);
-                    Log.Information(
-                        "CSV output will be saved to {Path}",Path.GetFullPath(outFile));
-
                     try
                     {
+                        if (Directory.Exists(csv) == false)
+                        {
+                            Log.Information(
+                               "{Csv} does not exist. Creating...",csv);
+                            Directory.CreateDirectory(csv);
+                        }
+
+                        csv = Path.GetFullPath(outFile);
+                        Log.Information(
+                            "CSV output will be saved to {Path}",csv);
+
                         csvWriter = CsvWriter.ToFile(outFile, CsvOptions);
 
                         csvWriter.WriteHeader<CsvOut>();
@@ -656,79 +656,92 @@ internal class Program
                     }
                 }
 
+                StreamWriter jsonOut = null;
+
                 if (json?.Length > 0)
                 {
-                    if (Directory.Exists(json) == false)
-                    {
-                        Log.Information(
-                            "{Json} does not exist. Creating...",json);
-                        Directory.CreateDirectory(json);
-                    }
+                    var outFile = Path.Combine(json, $"{tsNow:yyyyMMddHHmmss}_LECmd_Output.json");
 
-                    Log.Information("Saving json output to {Json}",json);
+                    try
+                    {
+                        if (Directory.Exists(json) == false)
+                        {
+                            Log.Information(
+                                "{Json} does not exist. Creating...",json);
+                            Directory.CreateDirectory(json);
+                        }
+
+                        Log.Information("Saving json output to {Json}",json);
+
+                        jsonOut = new StreamWriter(new FileStream(outFile, FileMode.Create, FileAccess.Write),
+                            new UTF8Encoding(false));
+                    }
+                    catch (Exception ex)
+                    {
+                        exportErrors += 1;
+                        Log.Error(ex,
+                            "Unable to open {OutFile} for writing. JSON export canceled. Error: {Message}", outFile, ex.Message);
+                    }
                 }
 
                 if (xml?.Length > 0)
                 {
+                    try
                     {
                         if (Directory.Exists(xml) == false)
                         {
                             Log.Information("{Xml} does not exist. Creating...",xml);
                             Directory.CreateDirectory(xml);
                         }
+
+                        Log.Information("Saving XML output to {Xml}",xml);
                     }
-                    Log.Information("Saving XML output to {Xml}",xml);
+                    catch (Exception ex)
+                    {
+                        exportErrors += 1;
+                        Log.Error(ex,
+                            "Unable to create {Xml}. XML export canceled. Error: {Message}", xml, ex.Message);
+                        xml = null;
+                    }
                 }
 
                 XmlTextWriter xmlTextWriter = null;
-                StreamWriter jsonOut = null;
-
-                if (json?.Length > 0)
-                {
-
-                    if (Directory.Exists(json) == false)
-                    {
-                        Directory.CreateDirectory(json);
-                    }
-
-                    var outName =
-                        $"{tsNow:yyyyMMddHHmmss}_LECmd_Output.json";
-                    var outFile = Path.Combine(json, outName);
-
-
-                    jsonOut = new StreamWriter(new FileStream(outFile, FileMode.Create, FileAccess.Write),
-                        new UTF8Encoding(false));
-                }
 
                 if (html?.Length > 0)
                 {
                     var outDir = Path.Combine(html,
-                        $"{tsNow:yyyyMMddHHmmss}_LECmd_Output_for_{html.Replace(@":\", "_").Replace(@"\", "_")}");
-
-                    if (Directory.Exists(outDir) == false)
-                    {
-                        Directory.CreateDirectory(outDir);
-                    }
-
-                    File.WriteAllText(Path.Combine(outDir, "normalize.css"), Resources.normalize);
-                    File.WriteAllText(Path.Combine(outDir, "style.css"), Resources.style);
-
+                        $"{tsNow:yyyyMMddHHmmss}_LECmd_Output_for_{html.Replace(@":\", "_").Replace(@"\", "_").Replace("/", "_")}");
                     var outFile = Path.Combine(outDir, "index.xhtml");
 
-                    Log.Information("Saving HTML output to {OutFile}",outFile);
-
-                    xmlTextWriter = new XmlTextWriter(outFile, Encoding.UTF8)
+                    try
                     {
-                        Formatting = Formatting.Indented,
-                        Indentation = 4
-                    };
+                        Directory.CreateDirectory(outDir);
 
-                    xmlTextWriter.WriteStartDocument();
+                        File.WriteAllText(Path.Combine(outDir, "normalize.css"), Resources.normalize);
+                        File.WriteAllText(Path.Combine(outDir, "style.css"), Resources.style);
 
-                    xmlTextWriter.WriteProcessingInstruction("xml-stylesheet", "href=\"normalize.css\"");
-                    xmlTextWriter.WriteProcessingInstruction("xml-stylesheet", "href=\"style.css\"");
+                        Log.Information("Saving HTML output to {OutFile}",outFile);
 
-                    xmlTextWriter.WriteStartElement("document");
+                        xmlTextWriter = new XmlTextWriter(outFile, Encoding.UTF8)
+                        {
+                            Formatting = Formatting.Indented,
+                            Indentation = 4
+                        };
+
+                        xmlTextWriter.WriteStartDocument();
+
+                        xmlTextWriter.WriteProcessingInstruction("xml-stylesheet", "href=\"normalize.css\"");
+                        xmlTextWriter.WriteProcessingInstruction("xml-stylesheet", "href=\"style.css\"");
+
+                        xmlTextWriter.WriteStartElement("document");
+                    }
+                    catch (Exception ex)
+                    {
+                        exportErrors += 1;
+                        xmlTextWriter = null;
+                        Log.Error(ex,
+                            "Unable to open {OutFile} for writing. HTML export canceled. Error: {Message}", outFile, ex.Message);
+                    }
                 }
 
                 foreach (var processedFile in _processedFiles)
@@ -1410,12 +1423,12 @@ internal class Program
                     case ShellBag0X00 b:
                         foreach (var store in b.PropertyStores)
                         {
-                            LogPropertyStore(store, false);
+                            LogPropertyStore(store);
                         }
 
                         break;
                     case ShellBag0X1F b:
-                        LogPropertyStore(b.PropertyStore, true);
+                        LogPropertyStore(b.PropertyStore);
                         break;
                     case ShellBag0X01 b:
                         if (b.DriveLetter?.Length > 0)
@@ -1521,13 +1534,14 @@ internal class Program
                     case "EnvironmentVariableDataBlock":
                         var evdb = extraDataBase as EnvironmentVariableDataBlock;
                         Log.Information(">> Environment variable data block");
-                        Log.Information("   Environment variables: {EnvironmentVariablesUnicode}",evdb.EnvironmentVariablesUnicode);
+                        Log.Information("   Environment variables: {EnvironmentVariables}",
+                            evdb.EnvironmentVariablesUnicode.IsNullOrEmpty() ? evdb.EnvironmentVariablesAscii : evdb.EnvironmentVariablesUnicode);
                         Console.WriteLine();
                         break;
                     case "IconEnvironmentDataBlock":
                         var iedb = extraDataBase as IconEnvironmentDataBlock;
                         Log.Information(">> Icon environment data block");
-                        Log.Information("   Icon path: {IconPathUni}",iedb.IconPathUni);
+                        Log.Information("   Icon path: {IconPath}",iedb.IconPathUni.IsNullOrEmpty() ? iedb.IconPathAscii : iedb.IconPathUni);
                         Console.WriteLine();
                         break;
                     case "KnownFolderDataBlock":
@@ -1539,43 +1553,7 @@ internal class Program
                         break;
                     case "PropertyStoreDataBlock":
                         var psdb = extraDataBase as PropertyStoreDataBlock;
-
-                        if (psdb.PropertyStore.Sheets.Count > 0)
-                        {
-                            Log.Information(">> Property store data block (Format: GUID\\ID Description ==> Value)");
-                            var propCount = 0;
-
-                            foreach (var prop in psdb.PropertyStore.Sheets)
-                            {
-                                foreach (var propertyName in prop.PropertyNames)
-                                {
-                                    propCount += 1;
-
-                                    var prefix = $"{prop.GUID}\\{propertyName.Key}".PadRight(43);
-                                    var intParsed = int.TryParse(propertyName.Key, out var propNameAsInt);
-
-                                    var suffix = string.Empty;
-
-                                    if (intParsed)
-                                    {
-                                        suffix =
-                                            $"{Utils.GetDescriptionFromGuidAndKey(prop.GUID, int.Parse(propertyName.Key))}"
-                                                .PadRight(35);
-                                    }
-
-//                                                var suffix =
-//                                                    $"{Utils.GetDescriptionFromGuidAndKey(prop.GUID, int.Parse(propertyName.Key))}"
-//                                                        .PadRight(35);
-
-                                    Log.Information("   {Prefix} {Suffix} ==> {PropertyNameValue}",prefix,suffix,propertyName.Value);
-                                }
-                            }
-
-                            if (propCount == 0)
-                            {
-                                Log.Warning("   (Property store is empty)");
-                            }
-                        }
+                        LogPropertyStore(psdb.PropertyStore, ">> Property store data block", "   ");
 
                         Console.WriteLine();
                         break;
@@ -1674,14 +1652,15 @@ internal class Program
         LogExtensionBlocks(extensionBlocks);
     }
 
-    private static void LogPropertyStore(PropertyStore store, bool header)
+    /// <summary>Shell items use the default title and indent; the extra data block its own (output unchanged)</summary>
+    private static void LogPropertyStore(PropertyStore store, string title = "  >> Property store", string indent = "     ")
     {
         if (store == null || store.Sheets.Count == 0)
         {
             return;
         }
 
-        Log.Information("  >> Property store (Format: GUID\\ID Description ==> Value)");
+        Log.Information(title + " (Format: GUID\\ID Description ==> Value)");
         var propCount = 0;
 
         foreach (var prop in store.Sheets)
@@ -1698,13 +1677,13 @@ internal class Program
                     suffix = $"{Utils.GetDescriptionFromGuidAndKey(prop.GUID, propNameAsInt)}".PadRight(35);
                 }
 
-                Log.Information("     {Prefix} {Suffix} ==> {PropertyName}",prefix,suffix,propertyName.Value);
+                Log.Information(indent + "{Prefix} {Suffix} ==> {PropertyName}",prefix,suffix,propertyName.Value);
             }
         }
 
         if (propCount == 0)
         {
-            Log.Warning("     (Property store is empty)");
+            Log.Warning(indent + "(Property store is empty)");
         }
     }
     private static void LogExtensionBlocks(List<IExtensionBlock> extensionBlocks)
@@ -1853,7 +1832,6 @@ internal class Program
         //"00:14:22:0d:94:04"
 
         var mac = string.Join("", macAddress.Split(':').Take(3)).ToUpperInvariant();
-        // .Replace(":", "-").ToUpper();
 
         var vendor = "(Unknown vendor)";
 
@@ -1864,8 +1842,6 @@ internal class Program
 
         return vendor;
     }
-
-    private static readonly string BaseDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
 }
 
 [CsvRecord]
@@ -1909,28 +1885,4 @@ public sealed partial class CsvOut
     public string VolumeDroidBirth { get; set; }
     public string FileDroidBirth { get; set; }
     public string Anomalies { get; set; }
-}
-
-internal class ApplicationArguments
-{
-    public string File { get; set; }
-    public string Directory { get; set; }
-
-    public string JsonDirectory { get; set; }
-    public bool JsonPretty { get; set; }
-    public bool AllFiles { get; set; }
-    public bool NoTargetIDList { get; set; }
-    public bool NoExtraBlocks { get; set; }
-    public string CsvDirectory { get; set; }
-    public string CsvName { get; set; }
-    public string XmlDirectory { get; set; }
-    public string xHtmlDirectory { get; set; }
-
-    public string DateTimeFormat { get; set; }
-
-    public bool PreciseTimestamps { get; set; }
-
-    public bool RemovableOnly { get; set; }
-
-    public bool Quiet { get; set; }
 }

@@ -42,3 +42,6 @@ jobs:
 
     # Builds both net472 and net10.0
     - run: dotnet build --configuration Release
+
+    # LECmd.Test runs the net10.0 LECmd.dll (exports, exit codes)
+    - run: dotnet test --configuration Release --no-build

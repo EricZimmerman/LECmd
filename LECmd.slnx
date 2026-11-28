@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="LECmd/LECmd.csproj" />
+  <Project Path="LECmd.Test/LECmd.Test.csproj" />
 </Solution>
